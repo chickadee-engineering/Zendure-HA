@@ -427,9 +427,7 @@ class ZendureDevice(EntityDevice):
 
         self.mqtt = None
         if self.lastseen != datetime.min:
-            if self.connection.value == 0:
-                await self.bleMqtt(Api.mqttCloud)
-            elif self.connection.value == 1:
+            if self.connection.value == 1:
                 await self.bleMqtt(Api.mqttLocal)
 
         _LOGGER.debug("Mqtt selected %s", self.name)
@@ -702,7 +700,7 @@ class ZendureLegacy(ZendureDevice):
     def __init__(self, hass: HomeAssistant, deviceId: str, name: str, model: str, definition: dict[str, str], parent: str | None = None) -> None:
         """Initialize Device."""
         super().__init__(hass, deviceId, name, model, definition, parent)
-        self.connection = ZendureRestoreSelect(self, "connection", {0: "cloud", 1: "local"}, self.mqttSelect, 0)
+        self.connection = ZendureRestoreSelect(self, "connection", {1: "local"}, self.mqttSelect, 0)
         self.mqttReset = ZendureButton(self, "mqttReset", self.button_press)
         self.bleAdapter = ZendureRestoreSelect(self, "bleAdapter", self.ble_adapter_options(), self.bleAdapterSelect, 0)
 
@@ -717,7 +715,7 @@ class ZendureLegacy(ZendureDevice):
         match button.translation_key:
             case "mqtt_reset":
                 _LOGGER.info("Resetting MQTT for %s", self.name)
-                await self.bleMqtt(Api.mqttCloud if self.connection.value == 0 else Api.mqttLocal)
+                await self.bleMqtt(Api.mqttLocal)
 
     async def dataRefresh(self, _update_count: int) -> None:
         """Refresh the device data."""
@@ -726,8 +724,7 @@ class ZendureLegacy(ZendureDevice):
         if self.lastseen != datetime.min:
             self.mqttPublish(self.topic_read, {"properties": ["getAll"]}, self.mqtt)
         else:
-            self.mqttPublish(self.topic_read, {"properties": ["getAll"]}, Api.mqttCloud)
-            self.mqttPublish(self.topic_read, {"properties": ["getAll"]}, Api.mqttLocal)
+            self.mqttPublish(self.topic_read, {"properties": ["getAll"]}, self.mqtt)
 
     def mqttMessage(self, topic: str, payload: Any) -> bool:
         if topic == "register/replay":
@@ -744,21 +741,21 @@ class ZendureZenSdk(ZendureDevice):
         """Initialize Device."""
         self.session = async_get_clientsession(hass, verify_ssl=False)
         super().__init__(hass, deviceId, name, model, definition, parent)
-        self.connection = ZendureRestoreSelect(self, "connection", {0: "cloud", 2: "zenSDK"}, self.mqttSelect, 0)
+        self.connection = ZendureRestoreSelect(self, "connection", {2: "zenSDK"}, self.mqttSelect, 0)
         self.httpid = 0
 
     async def mqttSelect(self, select: Any, _value: Any) -> None:
         from .api import Api
 
         self.mqtt = None
-        match select.value:
-            case 0:
-                Api.mqttCloud.unsubscribe(f"/{self.prodkey}/{self.deviceId}/#")
-                Api.mqttCloud.unsubscribe(f"iot/{self.prodkey}/{self.deviceId}/#")
+        #match select.value:
+        #    case 0:
+        #        Api.mqttCloud.unsubscribe(f"/{self.prodkey}/{self.deviceId}/#")
+        #        Api.mqttCloud.unsubscribe(f"iot/{self.prodkey}/{self.deviceId}/#")
 
-            case 2:
-                Api.mqttCloud.unsubscribe(f"/{self.prodkey}/{self.deviceId}/#")
-                Api.mqttCloud.unsubscribe(f"iot/{self.prodkey}/{self.deviceId}/#")
+        #    case 2:
+        #        Api.mqttCloud.unsubscribe(f"/{self.prodkey}/{self.deviceId}/#")
+        #        Api.mqttCloud.unsubscribe(f"iot/{self.prodkey}/{self.deviceId}/#")
 
         _LOGGER.debug("Mqtt selected %s", self.name)
 

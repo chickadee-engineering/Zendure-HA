@@ -88,12 +88,9 @@ class Api:
         "superbasev6400": SuperBaseV6400,
         "superbasev4600": SuperBaseV4600,
     }
-    mqttCloud = mqtt_client.Client(userdata="cloud")
     mqttLocal = mqtt_client.Client(userdata="local")
     mqttLogging: bool = False
     devices: dict[str, ZendureDevice] = {}
-    cloudServer: str = ""
-    cloudPort: str = ""
     localServer: str = ""
     localPort: str = ""
     localUser: str = ""
@@ -104,10 +101,6 @@ class Api:
     def Init(self, data: Mapping[str, Any], mqtt: Mapping[str, Any]) -> None:
         """Initialize Zendure Api."""
         Api.mqttLogging = data.get(CONF_MQTTLOG, False)
-        Api.mqttCloud.__init__(mqtt_enums.CallbackAPIVersion.VERSION2, mqtt["clientId"], False, "cloud", mqtt_enums.MQTTProtocolVersion.MQTTv31)
-        url = mqtt["url"]
-        Api.cloudServer, Api.cloudPort = url.rsplit(":", 1) if ":" in url else (url, "1883")
-        self.mqttInit(Api.mqttCloud, Api.cloudServer, Api.cloudPort, mqtt["username"], mqtt["password"])
 
         # Get wifi settings
         Api.wifissid = data.get(CONF_WIFISSID, "")
@@ -225,7 +218,7 @@ class Api:
         try:
             client.on_connect = self.mqttConnect
             client.on_disconnect = self.mqttDisconnect
-            client.on_message = self.mqttMsgCloud if client == self.mqttCloud else self.mqttMsgLocal if client == self.mqttLocal else self.mqttMsgDevice
+            client.on_message = self.mqttMsgLocal if client == self.mqttLocal else self.mqttMsgDevice
             client.suppress_exceptions = True
             client.username_pw_set(user, psw)
             client.connect(srv, int(port))
@@ -239,8 +232,6 @@ class Api:
             for device in self.devices.values():
                 if client == device.zendure:
                     client.subscribe(f"iot/{device.prodkey}/{device.deviceId}/#")
-                    Api.mqttCloud.unsubscribe(f"/{device.prodkey}/{device.deviceId}/#")
-                    Api.mqttCloud.unsubscribe(f"iot/{device.prodkey}/{device.deviceId}/#")
         else:
             for device in self.devices.values():
                 client.subscribe(f"/{device.prodkey}/{device.deviceId}/#")
@@ -248,42 +239,6 @@ class Api:
 
     def mqttDisconnect(self, _client: Any, userdata: Any, _flags: Any, rc: Any, _props: Any) -> None:
         _LOGGER.info("Client %s disconnected to MQTT broker, return code: %s", userdata, rc)
-
-    def mqttMsgCloud(self, client: Any, _userdata: Any, msg: Any) -> None:
-        if msg.payload is None or not msg.payload:
-            return
-        try:
-            topics = msg.topic.split("/", 3)
-
-            # Validate topic format before accessing indices
-            if len(topics) < 4:
-                _LOGGER.warning("Invalid MQTT topic format: %s (expected 4 segments)", msg.topic)
-                return
-
-            deviceId = topics[2]
-
-            if (device := self.devices.get(deviceId, None)) is not None:
-                try:
-                    payload = json.loads(msg.payload.decode())
-                except json.JSONDecodeError as err:
-                    _LOGGER.error("Failed to decode JSON from device %s: %s", deviceId, err)
-                    return
-                except UnicodeDecodeError as err:
-                    _LOGGER.error("Failed to decode payload encoding from device %s: %s", deviceId, err)
-                    return
-
-                if "isHA" in payload:
-                    return
-
-                if self.mqttLogging:
-                    _LOGGER.info("Topic: %s => %s", msg.topic.replace(device.deviceId, device.name).replace(device.snNumber, "snxxx"), payload)
-
-                if device.mqttMessage(topics[3], payload) and device.mqtt != client:
-                    device.mqtt = client
-                    device.setStatus()
-
-        except Exception:
-            _LOGGER.exception("Unexpected error in MQTT cloud message handler")
 
     def mqttMsgLocal(self, client: Any, _userdata: Any, msg: Any) -> None:
         if msg.payload is None or not msg.payload or len(self.devices) == 0:
@@ -318,15 +273,6 @@ class Api:
                     if device.mqtt != client:
                         device.mqtt = client
                         device.setStatus()
-
-                    if device.zendure is None:
-                        psw = hashlib.md5(device.deviceId.encode()).hexdigest().upper()[8:24]  # noqa: S324
-                        device.zendure = mqtt_client.Client(mqtt_enums.CallbackAPIVersion.VERSION2, device.deviceId, False, "zendure")
-                        self.mqttInit(device.zendure, Api.cloudServer, Api.cloudPort, device.deviceId, psw)
-
-                    if device.zendure is not None and device.zendure.is_connected():
-                        payload["isHA"] = True
-                        device.zendure.publish(msg.topic, json.dumps(payload, default=lambda o: o.__dict__))
             else:
                 _LOGGER.debug("Local message from unknown device %s: %s", msg.topic, deviceId)
 
