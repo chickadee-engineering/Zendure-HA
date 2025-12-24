@@ -1,8 +1,9 @@
 {
   "domain": "zendure_ha",
-  "name": "Zendure Home Assistant Integration",
+  "name": "Zendure Home Assistant Integration (CE)",
   "codeowners": [
-    "@fireson"
+    "@fireson",
+    "@mpflanzer"
   ],
   "config_flow": true,
   "dependencies": [
@@ -18,5 +19,5 @@
     "paho-mqtt==2.1.0"
   ],
   "single_config_entry": true,
-  "version": "1.0.0"
+  "version": "1.0.0-ce1"
 }
